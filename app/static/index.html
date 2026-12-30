@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="color-scheme" content="dark">
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%23181a1e'/%3E%3Crect x='5' y='8' width='22' height='16' rx='2' fill='none' stroke='%23e5a93c' stroke-width='2.2'/%3E%3Cpolygon points='13,12 22,16 13,20' fill='%23e5a93c'/%3E%3C/svg%3E">
+  <title>AI Video Rozbor — Lokální filmová střižna</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Levý panel s projekty -->
+    <aside class="sidebar" aria-label="Projekty">
+      <div class="brand">
+        <div class="brand-title">AI Video Rozbor</div>
+        <span class="badge badge-local">100% lokální</span>
+      </div>
+
+      <button id="btnNewProject" class="btn btn-primary btn-full" type="button">
+        + Nový film
+      </button>
+
+      <div class="sidebar-section-label">Projekty</div>
+      <div id="projectList" class="project-list" role="list"></div>
+
+      <div id="systemStatus" class="system-status">
+        Načítám stav systému…
+      </div>
+      <button id="btnShutdownServer" class="btn btn-danger-ghost btn-sm btn-full" type="button">
+        Ukončit server
+      </button>
+    </aside>
+
+    <!-- Hlavní pracovní plocha -->
+    <main class="workspace">
+      <div id="emptyState" class="empty-state">
+        <div class="empty-card">
+          <h1>Lokální příprava filmů pro AI analýzu</h1>
+          <p>
+            Nástroj lokálně přes <code>ffmpeg</code> rozdělí krátký film na záběry, spočítá
+            střihové tempo (ASL/MSL), vytáhne zvukovou stopu a umožní ti ručně vybrat jen ty
+            fragmenty, které chceš předat umělé inteligenci.
+          </p>
+          <ol class="steps-list">
+            <li><strong>Otevři film z disku</strong> — zdrojový soubor se nekopíruje a zůstává lokálně.</li>
+            <li><strong>Prober záběry a text</strong> — vyřaď citlivé snímky, ohvězdičkuj klíčové kompozice, dohusti důležité úseky.</li>
+            <li><strong>Vyexportuj balíček pro AI</strong> — čistý Markdown + storyboard mřížky + HD klíčové snímky.</li>
+          </ol>
+          <button id="btnNewProjectHero" class="btn btn-primary" type="button">
+            + Přidat první film
+          </button>
+        </div>
+      </div>
+
+      <div id="projectWorkspace" class="project-workspace hidden">
+        <!-- Hlavička projektu -->
+        <header class="project-header">
+          <div class="project-title-block">
+            <h1 id="projName">—</h1>
+            <div id="projMeta" class="meta-row"></div>
+          </div>
+          <div class="header-actions">
+            <button id="btnReextract" class="btn btn-secondary" type="button">Přegenerovat snímky</button>
+            <button id="btnDense" class="btn btn-secondary" type="button">Dohustit úsek</button>
+            <button id="btnTranscript" class="btn btn-secondary" type="button">Zvuk &amp; Přepis</button>
+            <button id="btnExport" class="btn btn-primary" type="button">Export pro AI</button>
+            <button id="btnDeleteProject" class="btn btn-danger-ghost" type="button" title="Smazat projekt">Smazat</button>
+          </div>
+        </header>
+
+        <!-- Střihové statistiky -->
+        <section id="statsBar" class="stats-bar" aria-label="Střihové statistiky"></section>
+
+        <!-- Audio přehrávač + obecné poznámky -->
+        <section class="media-notes-bar">
+          <div id="audioPlayerWrap" class="audio-wrap hidden">
+            <span class="audio-label">Audio stopa (16 kHz mono):</span>
+            <audio id="audioPlayer" controls preload="metadata"></audio>
+          </div>
+          <details class="general-notes-box">
+            <summary>Obecné poznámky k filmu (zahrnou se do exportu)</summary>
+            <textarea id="generalNotesInput" rows="3" placeholder="Kontext filmu, režisér, téma, první dojmy, poznámky k citlivosti…"></textarea>
+            <div class="notes-footer">
+              <span id="generalNotesStatus" class="muted-text"></span>
+              <button id="btnSaveGeneralNotes" class="btn btn-secondary btn-sm" type="button">Uložit poznámky</button>
+            </div>
+          </details>
+        </section>
+
+        <!-- Filtr a hromadné akce -->
+        <section class="toolbar" aria-label="Filtrování záběrů">
+          <div class="filter-group" role="group" aria-label="Filtr záběrů">
+            <button class="chip active" data-filter="all" type="button">Vše</button>
+            <button class="chip" data-filter="included" type="button">Vybrané</button>
+            <button class="chip" data-filter="excluded" type="button">Vyřazené</button>
+            <button class="chip" data-filter="keyframes" type="button">Klíčové ★</button>
+            <button class="chip" data-filter="dense" type="button">Dohuštěné</button>
+            <button class="chip" data-filter="transcript" type="button">S textem</button>
+          </div>
+
+          <div class="toolbar-right">
+            <input id="searchInput" class="input input-sm" type="search" placeholder="Hledat v přepisu, poznámkách, štítcích…">
+            <select id="bulkSelect" class="input input-sm" aria-label="Hromadná akce">
+              <option value="">Hromadná akce…</option>
+              <option value="all">Vybrat všechny záběry</option>
+              <option value="none">Zrušit výběr všech</option>
+              <option value="only_keyframes">Vybrat jen klíčové ★</option>
+              <option value="auto_keyframes_shots">Auto-označit první snímek záběrů ★</option>
+              <option value="invert">Obrátit výběr</option>
+            </select>
+          </div>
+        </section>
+
+        <!-- Mřížka karet záběrů -->
+        <section id="shotsGrid" class="shots-grid" aria-label="Časová osa záběrů"></section>
+      </div>
+    </main>
+  </div>
+
+  <!-- Globální overlay při zpracování -->
+  <div id="busyOverlay" class="busy-overlay hidden" role="status" aria-live="polite">
+    <div class="busy-box busy-box-progress">
+      <div class="busy-header">
+        <div class="spinner"></div>
+        <div id="busyMessage" class="busy-phase">Zpracovávám…</div>
+      </div>
+      <div id="busyProgressWrap" class="busy-progress-wrap hidden">
+        <div class="progress-track">
+          <div id="busyProgressBar" class="progress-fill" style="width: 0%"></div>
+        </div>
+        <div class="busy-meta-row">
+          <span id="busyDetail"></span>
+          <span id="busyPct">0 % · 0 s</span>
+        </div>
+        <div class="busy-actions">
+          <button id="btnCancelJob" class="btn btn-danger-ghost btn-sm" type="button">Zrušit</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Toast notifikace -->
+  <div id="toast" class="toast hidden" role="status" aria-live="polite"></div>
+
+  <!-- DIALOG: Nový projekt -->
+  <dialog id="newProjectDialog" class="modal">
+    <form id="newProjectForm" class="modal-form">
+      <div class="modal-header">
+        <h2>Nový filmový projekt</h2>
+        <button type="button" class="btn-icon" data-close-dialog="newProjectDialog" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="modal-body">
+        <label class="field">
+          <span>Název projektu / filmu</span>
+          <input id="npName" class="input" type="text" required placeholder="např. Krátký film — pracovní rozbor">
+        </label>
+
+        <label class="field">
+          <span>Cesta k video souboru na disku</span>
+          <div class="input-with-btn">
+            <input id="npVideoPath" class="input" type="text" required placeholder="/home/petr/Videa/film.mp4">
+            <button id="btnBrowseVideo" class="btn btn-secondary" type="button">Procházet…</button>
+          </div>
+        </label>
+
+        <label class="field">
+          <span>Pracovní složka projektu (volitelné — např. připojený šifrovaný trezor)</span>
+          <div class="input-with-btn">
+            <input id="npStorageDir" class="input" type="text" placeholder="Ponech prázdné pro výchozí složku aplikace">
+            <button id="btnBrowseStorage" class="btn btn-secondary" type="button">Procházet…</button>
+          </div>
+        </label>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Režim extrakce snímků</span>
+            <select id="npMode" class="input">
+              <option value="scenes">Detekce střihů + dlouhé záběry (doporučeno pro filmy)</option>
+              <option value="interval">Pevný časový interval</option>
+            </select>
+          </label>
+          <label class="field" id="npThresholdWrap">
+            <span>Citlivost střihu (0.15 = citlivé, 0.35 = hrubé)</span>
+            <input id="npThreshold" class="input" type="number" step="0.02" min="0.05" max="0.90" value="0.28">
+          </label>
+          <label class="field hidden" id="npIntervalWrap">
+            <span>Interval snímků (sekundy)</span>
+            <input id="npInterval" class="input" type="number" step="1" min="1" max="120" value="10">
+          </label>
+        </div>
+
+        <div class="form-grid-2" id="npLongTakeWrap">
+          <label class="field">
+            <span>Dlouhý záběr od (sekundy)</span>
+            <input id="npLongTakeThreshold" class="input" type="number" step="1" min="3" max="120" value="12">
+          </label>
+          <label class="field">
+            <span>Mezisnímek v dlouhém záběru každých (s)</span>
+            <input id="npLongTakeStep" class="input" type="number" step="1" min="1" max="60" value="6">
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="npExtractAudio" type="checkbox" checked>
+          <span>Extrahovat mono audio (16 kHz) a detekovat pasáže ticha</span>
+        </label>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="newProjectDialog">Zrušit</button>
+        <button type="submit" class="btn btn-primary">Vytvořit a zpracovat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG: Prohlížeč lokálních souborů -->
+  <dialog id="fsBrowserDialog" class="modal modal-wide">
+    <div class="modal-header">
+      <h2 id="fsTitle">Vybrat soubor</h2>
+      <button type="button" class="btn-icon" data-close-dialog="fsBrowserDialog" aria-label="Zavřít">✕</button>
+    </div>
+    <div class="modal-body">
+      <div class="fs-path-bar">
+        <button id="fsBtnUp" class="btn btn-secondary btn-sm" type="button">↑ Nadřazená</button>
+        <code id="fsCurrentPath" class="fs-current-path"></code>
+        <button id="fsBtnSelectDir" class="btn btn-primary btn-sm hidden" type="button">Zvolit tuto složku</button>
+      </div>
+      <div id="fsEntries" class="fs-entries"></div>
+    </div>
+  </dialog>
+
+  <!-- DIALOG: Přegenerovat snímky -->
+  <dialog id="reextractDialog" class="modal">
+    <form id="reextractForm" class="modal-form">
+      <div class="modal-header">
+        <h2>Přegenerovat snímky</h2>
+        <button type="button" class="btn-icon" data-close-dialog="reextractDialog" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text">Přegenerování nahradí aktuální seznam záběrů a poznámky u jednotlivých snímků. Audio a přepis zůstanou zachovány.</p>
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Režim</span>
+            <select id="rxMode" class="input">
+              <option value="scenes">Detekce střihů + dlouhé záběry</option>
+              <option value="interval">Pevný interval</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Citlivost střihu</span>
+            <input id="rxThreshold" class="input" type="number" step="0.02" min="0.05" max="0.90" value="0.28">
+          </label>
+          <label class="field">
+            <span>Dlouhý záběr od (s)</span>
+            <input id="rxLongTakeThreshold" class="input" type="number" step="1" min="3" max="120" value="12">
+          </label>
+          <label class="field">
+            <span>Krok v dlouhém záběru (s)</span>
+            <input id="rxLongTakeStep" class="input" type="number" step="1" min="1" max="60" value="6">
+          </label>
+          <label class="field">
+            <span>Pevný interval (s)</span>
+            <input id="rxInterval" class="input" type="number" step="1" min="1" max="120" value="10">
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="reextractDialog">Zrušit</button>
+        <button type="submit" class="btn btn-primary">Přegenerovat</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG: Dohustit úsek -->
+  <dialog id="denseDialog" class="modal">
+    <form id="denseForm" class="modal-form">
+      <div class="modal-header">
+        <h2>Dohustit snímky v úseku</h2>
+        <button type="button" class="btn-icon" data-close-dialog="denseDialog" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-text">Vytvoří jemnější sled snímků jen v krátké klíčové pasáži (max. 3 minuty) a vloží je do časové osy.</p>
+        <div class="form-grid-3">
+          <label class="field">
+            <span>Od (sekundy nebo MM:SS)</span>
+            <input id="denseStart" class="input" type="text" required placeholder="01:15">
+          </label>
+          <label class="field">
+            <span>Do (sekundy nebo MM:SS)</span>
+            <input id="denseEnd" class="input" type="text" required placeholder="01:35">
+          </label>
+          <label class="field">
+            <span>Krok (s)</span>
+            <input id="denseStep" class="input" type="number" step="0.25" min="0.25" max="10" value="1.5">
+          </label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="denseDialog">Zrušit</button>
+        <button type="submit" class="btn btn-primary">Dohustit úsek</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG: Zvuk a přepis -->
+  <dialog id="transcriptDialog" class="modal modal-wide">
+    <div class="modal-header">
+      <h2>Zvuk, titulky a přepis řeči</h2>
+      <button type="button" class="btn-icon" data-close-dialog="transcriptDialog" aria-label="Zavřít">✕</button>
+    </div>
+    <div class="modal-body transcript-sections">
+      <section class="sub-card">
+        <h3>1. Nahrát hotové titulky (.srt / .vtt) — okamžité a lokální</h3>
+        <form id="subtitleUploadForm" class="inline-form">
+          <input id="subtitleFileInput" class="input" type="file" accept=".srt,.vtt" required>
+          <button class="btn btn-primary" type="submit">Nahrát a spárovat</button>
+        </form>
+      </section>
+
+      <section class="sub-card">
+        <h3>2. Externí Whisper API (např. e-INFRA.CZ) — jen pro necitlivé / povolené kopie</h3>
+        <p class="warning-text">Pozor: odešle extrahovanou audio stopu na zadaný server. Nepoužívej pro surové citlivé distribuční kopie bez oprávnění.</p>
+        <form id="apiTranscribeForm" class="modal-form">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>API Base URL</span>
+              <input id="apiBaseUrl" class="input" type="url" value="https://llm.ai.e-infra.cz/v1" required>
+            </label>
+            <label class="field">
+              <span>Model</span>
+              <input id="apiModel" class="input" type="text" value="whisper-large-v3" required>
+            </label>
+            <label class="field">
+              <span>API klíč (neukládá se na disk)</span>
+              <input id="apiKey" class="input" type="password" required placeholder="sk-...">
+            </label>
+            <label class="field">
+              <span>Jazyk (volitelné, např. cs, en, fr)</span>
+              <input id="apiLang" class="input" type="text" placeholder="automaticky">
+            </label>
+          </div>
+          <div>
+            <button class="btn btn-secondary" type="submit">Spustit přepis přes API</button>
+          </div>
+        </form>
+      </section>
+
+      <section class="sub-card">
+        <h3>3. Lokální přepis (faster-whisper) — 100% offline</h3>
+        <div id="localWhisperNotice" class="muted-text"></div>
+        <form id="localTranscribeForm" class="modal-form">
+          <div class="form-grid-2">
+            <label class="field">
+              <span>Velikost modelu</span>
+              <select id="localModelSize" class="input">
+                <option value="tiny">tiny (nejrychlejší, hrubý)</option>
+                <option value="base">base</option>
+                <option value="small" selected>small (rozumný kompromis)</option>
+                <option value="medium">medium (přesnější, pomalejší)</option>
+              </select>
+            </label>
+            <label class="field">
+              <span>Jazyk (volitelné, např. cs)</span>
+              <input id="localLang" class="input" type="text" placeholder="automaticky">
+            </label>
+          </div>
+          <label class="checkbox-row">
+            <input id="localConfirmCpu" type="checkbox">
+            <span>Rozumím, že lokální přepis zatíží CPU (omezeno na 2 vlákna) a může trvat delší dobu.</span>
+          </label>
+          <div>
+            <button id="btnLocalTranscribe" class="btn btn-secondary" type="submit">Spustit lokální přepis</button>
+          </div>
+        </form>
+      </section>
+    </div>
+  </dialog>
+
+  <!-- DIALOG: Export pro AI -->
+  <dialog id="exportDialog" class="modal modal-wide">
+    <form id="exportForm" class="modal-form">
+      <div class="modal-header">
+        <h2>Export podkladů pro AI</h2>
+        <button type="button" class="btn-icon" data-close-dialog="exportDialog" aria-label="Zavřít">✕</button>
+      </div>
+      <div class="modal-body">
+        <div id="exportSummaryInfo" class="muted-text"></div>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span>Zaměření šablony promptu</span>
+            <select id="expFocus" class="input">
+              <option value="full">Kompletní (obsahová i stylistická analýza)</option>
+              <option value="stylistic">Stylistická (střih, tempo, kompozice, světlo)</option>
+              <option value="narrative">Obsahová a narativní (sekvence, motivy)</option>
+              <option value="sound">Zvuk, řeč a ticho</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Mřížka storyboardu</span>
+            <select id="expGrid" class="input">
+              <option value="3x3" selected>3 × 3 (9 snímků na list)</option>
+              <option value="4x3">4 × 3 (12 snímků na list)</option>
+              <option value="2x2">2 × 2 (4 větší snímky na list)</option>
+            </select>
+          </label>
+        </div>
+
+        <label class="checkbox-row">
+          <input id="expStoryboards" type="checkbox" checked>
+          <span>Generovat storyboardy (kontaktní archy s vypálenými časovými kódy)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expStoryboardHq" type="checkbox" checked>
+          <span>Vysoké rozlišení storyboardů (720×405 px na snímek pro jemnou kresbu a titulky)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expStoryboardPdf" type="checkbox" checked>
+          <span>Spojit storyboardy do jednoho <code>storyboard.pdf</code> (doporučeno pro NotebookLM)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expAudio" type="checkbox" checked>
+          <span>Přiložit do balíčku zvukovou stopu <code>audio_16k_mono.mp3</code> (NotebookLM ji umí načíst přímo)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expKeyframesHd" type="checkbox" checked>
+          <span>Vyexportovat hvězdičkované klíčové snímky ★ samostatně ve vyšším rozlišení (1440 px)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expPrompt" type="checkbox" checked>
+          <span>Připojit na konec Markdownu šablonu zadání pro AI</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expFullTranscript" type="checkbox" checked>
+          <span>Přidat do Markdownu celý časovaný přepis / titulky (pokud jsou nahrané)</span>
+        </label>
+        <label class="checkbox-row">
+          <input id="expTimelineCsv" type="checkbox" checked>
+          <span>Exportovat časovou osu jako <code>timeline.csv</code> (kompatibilní s NotebookLM i tabulkami)</span>
+        </label>
+
+        <div id="exportResultBox" class="export-result hidden"></div>
+      </div>
+      <div class="modal-footer">
+        <button type="button" class="btn btn-secondary" data-close-dialog="exportDialog">Zavřít</button>
+        <button type="submit" class="btn btn-primary">Vygenerovat balíček</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- DIALOG: Lightbox pro detailní náhled snímku -->
+  <dialog id="lightboxDialog" class="modal modal-lightbox">
+    <div class="modal-header">
+      <div id="lbTitle" class="lb-title">—</div>
+      <div class="lb-nav">
+        <button id="lbPrev" class="btn btn-secondary btn-sm" type="button">← Předchozí</button>
+        <button id="lbNext" class="btn btn-secondary btn-sm" type="button">Další →</button>
+        <button type="button" class="btn-icon" data-close-dialog="lightboxDialog" aria-label="Zavřít">✕</button>
+      </div>
+    </div>
+    <div class="lb-body">
+      <img id="lbImage" src="" alt="Náhled filmového záběru">
+      <div id="lbCaption" class="lb-caption"></div>
+    </div>
+  </dialog>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

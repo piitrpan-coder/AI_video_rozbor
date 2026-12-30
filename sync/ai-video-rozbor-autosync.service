@@ -1,0 +1,7 @@
+[Unit]
+Description=Nezávislá bezpečná synchronizace AI_video_rozbor s GitHubem
+
+[Service]
+Type=oneshot
+ExecStart=%h/Developer/AI_video_rozbor/sync/ai_video_rozbor_autosync.sh
+Nice=10

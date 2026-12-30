@@ -1,0 +1,10 @@
+[Unit]
+Description=Spouštět synchronizaci AI_video_rozbor každých 15 minut
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=15min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

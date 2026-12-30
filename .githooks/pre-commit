@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# Odmítne commit, pokud staged soubor vypadá jako médium, data, tajemství
+# nebo je podezřele velký (> 2 MB).
+set -euo pipefail
+
+MAX_SIZE=2097152  # 2 MB
+blocked='\.(wav|m4a|mp3|aac|mov|mp4|m4v|avi|mkv|jpe?g|png|heic|pdf|csv|xlsx?|eaf|tsv|srt|env)$|(^|/)data/'
+
+while IFS= read -r -d '' file; do
+  if printf '%s\n' "$file" | grep -qiE "$blocked"; then
+    echo "ODMÍTNUTO: '$file' odpovídá vzoru pro média/data/tajemství." >&2
+    exit 1
+  fi
+  size=$(stat -f%z "$file" 2>/dev/null || stat -c%s "$file" 2>/dev/null || echo 0)
+  if [ -n "$size" ] && [ "$size" -gt "$MAX_SIZE" ]; then
+    echo "ODMÍTNUTO: '$file' má $size bajtů (limit ${MAX_SIZE})." >&2
+    exit 1
+  fi
+done < <(git diff --cached --name-only -z --diff-filter=ACM)
+
+exit 0
