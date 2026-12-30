@@ -90,6 +90,7 @@ def serve_index() -> FileResponse:
 @app.get("/api/system/status")
 def system_status() -> dict:
     return {
+        "app": "ai-video-rozbor",
         "ffmpeg_available": bool(shutil.which("ffmpeg") and shutil.which("ffprobe")),
         "local_whisper_available": is_local_whisper_available(),
         "ffmpeg_threads": FFMPEG_THREADS,
